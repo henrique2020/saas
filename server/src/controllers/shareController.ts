@@ -217,8 +217,8 @@ export async function getSharedDividendsMonthly(req: AuthRequest, res: Response)
     const monthly: Record<string, number> = {};
 
     for (const div of dividends) {
-      const d = new Date(div.paymentDate);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const d = typeof div.paymentDate === 'string' ? new Date(div.paymentDate) : div.paymentDate;
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
       monthly[key] = (monthly[key] || 0) + div.totalAmount;
     }
 

@@ -15,14 +15,24 @@ export async function getSummary(req: AuthRequest, res: Response): Promise<void>
   }
 }
 
+function parseUTCDate(dateVal: Date | string) {
+  const d = typeof dateVal === 'string' ? new Date(dateVal) : dateVal;
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth(),
+    date: d.getUTCDate(),
+    time: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  };
+}
+
 export async function getDividendsMonthly(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { dividends } = await calculateUserDividends(req.userId!);
     const monthly: Record<string, number> = {};
 
     for (const div of dividends) {
-      const d = new Date(div.paymentDate);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const p = parseUTCDate(div.paymentDate);
+      const key = `${p.year}-${String(p.month + 1).padStart(2, '0')}`;
       monthly[key] = (monthly[key] || 0) + div.totalAmount;
     }
 
@@ -44,7 +54,7 @@ export async function getDividendsGrouped(req: AuthRequest, res: Response): Prom
     const now = new Date();
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth();
-    const today = new Date(currentYear, currentMonth, now.getDate());
+    const todayTime = Date.UTC(currentYear, currentMonth, now.getDate());
 
     if (mode === 'day') {
       const grouped: Record<string, { received: number; pending: number }> = {};
@@ -56,12 +66,12 @@ export async function getDividendsGrouped(req: AuthRequest, res: Response): Prom
       }
 
       for (const div of dividends) {
-        const payDate = new Date(div.paymentDate);
-        if (payDate.getFullYear() !== currentYear || payDate.getMonth() !== currentMonth) continue;
-        const dayKey = String(payDate.getDate()).padStart(2, '0');
+        const p = parseUTCDate(div.paymentDate);
+        if (p.year !== currentYear || p.month !== currentMonth) continue;
+        const dayKey = String(p.date).padStart(2, '0');
         if (!grouped[dayKey]) grouped[dayKey] = { received: 0, pending: 0 };
 
-        if (payDate <= today) {
+        if (p.time <= todayTime) {
           grouped[dayKey].received += div.totalAmount;
         } else {
           grouped[dayKey].pending += div.totalAmount;
@@ -80,11 +90,11 @@ export async function getDividendsGrouped(req: AuthRequest, res: Response): Prom
       const grouped: Record<string, { received: number; pending: number }> = {};
 
       for (const div of dividends) {
-        const payDate = new Date(div.paymentDate);
-        const yearKey = String(payDate.getFullYear());
+        const p = parseUTCDate(div.paymentDate);
+        const yearKey = String(p.year);
         if (!grouped[yearKey]) grouped[yearKey] = { received: 0, pending: 0 };
 
-        if (payDate <= today) {
+        if (p.time <= todayTime) {
           grouped[yearKey].received += div.totalAmount;
         } else {
           grouped[yearKey].pending += div.totalAmount;
@@ -109,13 +119,13 @@ export async function getDividendsGrouped(req: AuthRequest, res: Response): Prom
     }
 
     for (const div of dividends) {
-      const payDate = new Date(div.paymentDate);
-      if (payDate.getFullYear() !== currentYear) continue;
-      const m = payDate.getMonth();
+      const p = parseUTCDate(div.paymentDate);
+      if (p.year !== currentYear) continue;
+      const m = p.month;
       const key = `${m + 1}-${monthNames[m]}`;
       if (!grouped[key]) grouped[key] = { received: 0, pending: 0 };
 
-      if (payDate <= today) {
+      if (p.time <= todayTime) {
         grouped[key].received += div.totalAmount;
       } else {
         grouped[key].pending += div.totalAmount;
@@ -150,35 +160,24 @@ export async function getClosedPositions(req: AuthRequest, res: Response): Promi
 export async function getPnLOverview(req: AuthRequest, res: Response): Promise<void> {
   try {
     const userId = req.userId!;
-    const { activePositions } = await calculateUserPositions(userId);
-    const closedPositions = await getClosedPositionsForUser(userId);
+    const { positions } = await calculateUserPositions(userId);
     const { dividends: allDividends } = await calculateUserDividends(userId);
-
-    const stocksMap: Record<number, { ticker: string; name: string; category: string; market: string }> = {};
-
-    for (const p of activePositions) {
-      stocksMap[p.stockId] = { ticker: p.ticker, name: p.name, category: p.category, market: p.market };
-    }
-    for (const c of closedPositions) {
-      stocksMap[c.stockId] = { ticker: c.ticker, name: c.name, category: c.category, market: c.market };
-    }
 
     const rows = [];
     let grandUnrealized = 0;
     let grandRealized = 0;
     let grandDividends = 0;
 
-    for (const stockIdStr in stocksMap) {
-      const stockId = Number(stockIdStr);
-      const meta = stocksMap[stockId];
-      const active = activePositions.find((p) => p.stockId === stockId);
-      const closed = closedPositions.find((c) => c.stockId === stockId);
-
-      const stockDivs = allDividends.filter((d) => d.ticker === meta.ticker);
+    for (const ticker in positions) {
+      const pos = positions[ticker];
+      const stockDivs = allDividends.filter((d) => d.ticker === pos.ticker);
       const divTotal = stockDivs.reduce((sum, d) => sum + d.totalAmount, 0);
 
-      const unrealizedPnL = active ? (active.currentPrice || active.averagePrice) * active.quantity - active.totalInvested : 0;
-      const realizedPnL = closed ? closed.realizedPnL : 0;
+      const hasActivePosition = pos.quantity > 0;
+      const unrealizedPnL = hasActivePosition
+        ? (pos.currentPrice || pos.averagePrice) * pos.quantity - pos.totalInvested
+        : 0;
+      const realizedPnL = pos.realizedPnL || 0;
       const totalPnL = unrealizedPnL + realizedPnL + divTotal;
 
       grandUnrealized += unrealizedPnL;
@@ -186,41 +185,44 @@ export async function getPnLOverview(req: AuthRequest, res: Response): Promise<v
       grandDividends += divTotal;
 
       rows.push({
-        stockId,
-        ticker: meta.ticker,
-        name: meta.name,
-        category: meta.category,
-        market: meta.market,
-        hasActivePosition: !!active,
-        quantity: active ? active.quantity : 0,
-        averagePrice: active ? active.averagePrice : 0,
-        currentPrice: active ? active.currentPrice : 0,
-        totalInvested: active ? active.totalInvested : 0,
+        stockId: pos.stockId,
+        ticker: pos.ticker,
+        name: pos.name,
+        category: pos.category,
+        market: pos.market,
+        hasActivePosition,
+        isOpen: hasActivePosition,
+        quantity: pos.quantity,
+        averagePrice: pos.averagePrice,
+        currentPrice: pos.currentPrice,
+        totalInvested: pos.totalInvested,
         unrealizedPnL,
         realizedPnL,
         totalDividends: divTotal,
+        dividends: divTotal,
         totalPnL,
+        totalResult: totalPnL,
       });
     }
 
     rows.sort((a, b) => b.totalPnL - a.totalPnL);
 
     const fixedIncome = await getFixedIncomeSummaryForUser(userId);
-
     const totalResult = grandUnrealized + grandRealized + grandDividends;
 
-    const byStock = rows.map((r) => ({
-      stockId: r.stockId,
-      ticker: r.ticker,
-      name: r.name,
-      category: r.category,
-      market: r.market,
-      isOpen: r.hasActivePosition,
-      unrealizedPnL: r.unrealizedPnL,
-      realizedPnL: r.realizedPnL,
-      dividends: r.totalDividends,
-      totalResult: r.totalPnL,
-    }));
+    const fixedIncomeData = {
+      invested: fixedIncome.invested,
+      currentValue: fixedIncome.currentValue,
+      unrealizedPnL: fixedIncome.netProfit,
+      netProfit: fixedIncome.netProfit,
+      realizedPnL: fixedIncome.realizedProfit,
+      realizedProfit: fixedIncome.realizedProfit,
+      projectedProfit: fixedIncome.projectedProfit || 0,
+      settledTotal: fixedIncome.settledTotal,
+      activeCount: fixedIncome.activeCount,
+      settledCount: fixedIncome.settledCount,
+      totalResult: fixedIncome.netProfit + fixedIncome.realizedProfit,
+    };
 
     res.json({
       summary: {
@@ -230,24 +232,10 @@ export async function getPnLOverview(req: AuthRequest, res: Response): Promise<v
         totalPnL: totalResult,
         totalResult,
       },
-      fixedIncomeSummary: {
-        invested: fixedIncome.invested,
-        currentValue: fixedIncome.currentValue,
-        netProfit: fixedIncome.netProfit,
-        activeCount: fixedIncome.activeCount,
-      },
-      fixedIncome: {
-        invested: fixedIncome.invested,
-        currentValue: fixedIncome.currentValue,
-        unrealizedPnL: fixedIncome.netProfit,
-        realizedPnL: 0,
-        projectedProfit: fixedIncome.projectedProfit || 0,
-        settledTotal: 0,
-        activeCount: fixedIncome.activeCount,
-        totalResult: fixedIncome.netProfit,
-      },
+      fixedIncomeSummary: fixedIncomeData,
+      fixedIncome: fixedIncomeData,
       stocks: rows,
-      byStock,
+      byStock: rows,
     });
   } catch (error) {
     console.error('Get PnL overview error:', error);

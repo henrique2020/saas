@@ -49,7 +49,13 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
     setSyncResult(null);
     try {
       const res = await api.post('/stocks/admin/sync-month');
-      setSyncResult(`✓ ${res.data.tickers} tickers, ${res.data.totalBars} barras (${res.data.month})`);
+      if (res.data.totalBars > 0) {
+        setSyncResult(`✓ ${res.data.tickers} tickers, ${res.data.totalBars} barras (${res.data.month})`);
+      } else if (res.data.tickers > 0) {
+        setSyncResult(`✓ ${res.data.tickers} tickers sincronizados`);
+      } else {
+        setSyncResult(`! Nenhum ativo cadastrado`);
+      }
     } catch (error: unknown) {
       const message = axios.isAxiosError(error) && error.response?.data?.error
         ? (error.response.data.error as string)

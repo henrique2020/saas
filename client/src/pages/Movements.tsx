@@ -24,6 +24,8 @@ interface Movement {
 }
 
 type CreateKind = 'BUY' | 'SELL' | 'DIVIDEND';
+type TypeFilter = 'all' | 'trade' | 'dividend';
+type PeriodFilter = 'all' | 'current' | 'future';
 
 const categoryStyle: Record<string, string> = {
   Compra: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
@@ -38,6 +40,8 @@ export default function Movements() {
 
   // Filter states
   const [filter, setFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('all');
 
   // Create modal
   const [showCreate, setShowCreate] = useState(false);
@@ -236,9 +240,34 @@ export default function Movements() {
     }
   };
 
-  const filtered = filter
-    ? movements.filter((m) => m.ticker.toLowerCase().includes(filter.toLowerCase()))
-    : movements;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const filtered = movements.filter((m) => {
+    // 1. Ticker filter
+    if (filter.trim() && !m.ticker.toLowerCase().includes(filter.trim().toLowerCase())) {
+      return false;
+    }
+
+    // 2. Type filter: Movimentações (C/V) vs Dividendos
+    if (typeFilter === 'trade' && m.source !== 'transaction') {
+      return false;
+    }
+    if (typeFilter === 'dividend' && m.source === 'transaction') {
+      return false;
+    }
+
+    // 3. Period filter: Atual (<= hoje) vs Futuro (> hoje)
+    const mDateStr = m.date.split('T')[0];
+    if (periodFilter === 'current' && mDateStr > todayStr) {
+      return false;
+    }
+    if (periodFilter === 'future' && mDateStr <= todayStr) {
+      return false;
+    }
+
+    return true;
+  });
 
   if (loading) {
     return (
@@ -263,14 +292,58 @@ export default function Movements() {
         </button>
       </div>
 
-      <div className="mb-6">
-        <input
-          type="text"
-          placeholder="Filtrar por ticker..."
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          className="px-4 py-2 border border-border rounded-lg text-sm w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-ring"
-        />
+      <div className="bg-white rounded-xl shadow-sm border border-border p-4 mb-6 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:gap-4 sm:flex-wrap">
+        <div className="flex-1 min-w-[200px]">
+          <label className="block text-xs font-medium text-muted-foreground mb-1">Ticker</label>
+          <input
+            type="text"
+            placeholder="Filtrar por ticker..."
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+        </div>
+
+        <div className="w-full sm:w-auto">
+          <label className="block text-xs font-medium text-muted-foreground mb-1">Operação</label>
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+            className="w-full sm:w-auto px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring bg-white cursor-pointer"
+          >
+            <option value="all">Todas</option>
+            <option value="trade">Movimentações</option>
+            <option value="dividend">Dividendos</option>
+          </select>
+        </div>
+
+        <div className="w-full sm:w-auto">
+          <label className="block text-xs font-medium text-muted-foreground mb-1">Período</label>
+          <select
+            value={periodFilter}
+            onChange={(e) => setPeriodFilter(e.target.value as PeriodFilter)}
+            className="w-full sm:w-auto px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring bg-white cursor-pointer"
+          >
+            <option value="all">Todos</option>
+            <option value="current">Atual</option>
+            <option value="future">Futuro</option>
+          </select>
+        </div>
+
+        {(filter || typeFilter !== 'all' || periodFilter !== 'all') && (
+          <div className="w-full sm:w-auto sm:self-end">
+            <button
+              onClick={() => {
+                setFilter('');
+                setTypeFilter('all');
+                setPeriodFilter('all');
+              }}
+              className="text-xs text-muted-foreground hover:text-foreground underline cursor-pointer py-2"
+            >
+              Limpar filtros
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-xl shadow-sm border border-border overflow-hidden">
@@ -288,39 +361,49 @@ export default function Movements() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((mov, idx) => (
-                <tr key={`${mov.source}-${mov.id ?? idx}`} className="border-b border-border hover:bg-muted/50 transition">
-                  <td className="px-4 sm:px-6 py-4 text-sm whitespace-nowrap">{formatDate(mov.date)}</td>
-                  <td className="px-4 sm:px-6 py-4">
-                    <span className={`text-xs font-medium px-2 py-1 rounded ${categoryStyle[mov.category] || 'bg-muted text-muted-foreground'}`}>
-                      {mov.category}
-                    </span>
-                  </td>
-                  <td className="px-4 sm:px-6 py-4 text-sm">
-                    <div className="font-medium">{mov.ticker}</div>
-                    <div className="text-xs text-muted-foreground">{mov.stockName}</div>
-                  </td>
-                  <td className="text-right px-4 sm:px-6 py-4 text-sm whitespace-nowrap">{mov.quantity > 0 ? mov.quantity.toFixed(0) : '-'}</td>
-                  <td className="text-right px-4 sm:px-6 py-4 text-sm whitespace-nowrap">{mov.unitValue > 0 ? formatCurrency(mov.unitValue) : '-'}</td>
-                  <td className="text-right px-4 sm:px-6 py-4 text-sm font-medium whitespace-nowrap">{formatCurrency(mov.total)}</td>
-                  <td className="text-center px-3 py-4">
-                    {mov.editable ? (
-                      <div className="flex items-center justify-center gap-2">
-                        <button onClick={() => openEdit(mov)} className="text-muted-foreground hover:text-blue-600 transition cursor-pointer p-2" title="Editar">
-                          <Pencil size={15} />
-                        </button>
-                        <button onClick={() => handleDelete(mov)} className="text-muted-foreground hover:text-red-600 transition cursor-pointer p-2" title="Excluir">
-                          <Trash2 size={15} />
-                        </button>
+              {filtered.map((mov, idx) => {
+                const isFuture = mov.date.split('T')[0] > todayStr;
+                return (
+                  <tr key={`${mov.source}-${mov.id ?? idx}`} className="border-b border-border hover:bg-muted/50 transition">
+                    <td className="px-4 sm:px-6 py-4 text-sm whitespace-nowrap">{formatDate(mov.date)}</td>
+                    <td className="px-4 sm:px-6 py-4">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`text-xs font-medium px-2 py-1 rounded ${categoryStyle[mov.category] || 'bg-muted text-muted-foreground'}`}>
+                          {mov.category}
+                        </span>
+                        {isFuture && (
+                          <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 px-1.5 py-0.5 rounded whitespace-nowrap">
+                            Futuro
+                          </span>
+                        )}
                       </div>
-                    ) : (
-                      <div className="flex items-center justify-center text-muted-foreground/50" title="Entrada automática (somente leitura)">
-                        <Lock size={14} />
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-4 sm:px-6 py-4 text-sm">
+                      <div className="font-medium">{mov.ticker}</div>
+                      <div className="text-xs text-muted-foreground">{mov.stockName}</div>
+                    </td>
+                    <td className="text-right px-4 sm:px-6 py-4 text-sm whitespace-nowrap">{mov.quantity > 0 ? mov.quantity.toFixed(0) : '-'}</td>
+                    <td className="text-right px-4 sm:px-6 py-4 text-sm whitespace-nowrap">{mov.unitValue > 0 ? formatCurrency(mov.unitValue) : '-'}</td>
+                    <td className="text-right px-4 sm:px-6 py-4 text-sm font-medium whitespace-nowrap">{formatCurrency(mov.total)}</td>
+                    <td className="text-center px-3 py-4">
+                      {mov.editable ? (
+                        <div className="flex items-center justify-center gap-2">
+                          <button onClick={() => openEdit(mov)} className="text-muted-foreground hover:text-blue-600 transition cursor-pointer p-2" title="Editar">
+                            <Pencil size={15} />
+                          </button>
+                          <button onClick={() => handleDelete(mov)} className="text-muted-foreground hover:text-red-600 transition cursor-pointer p-2" title="Excluir">
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-center text-muted-foreground/50" title="Entrada automática (somente leitura)">
+                          <Lock size={14} />
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-6 py-8 text-center text-muted-foreground">

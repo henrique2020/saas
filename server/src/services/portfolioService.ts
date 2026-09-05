@@ -15,6 +15,9 @@ export type Position = {
   previousClose: number;
   changePercent: number;
   lastPriceDate: string | null;
+  realizedPnL: number;
+  totalBought: number;
+  totalSold: number;
 };
 
 export async function calculateUserPositions(userId: number) {
@@ -42,23 +45,32 @@ export async function calculateUserPositions(userId: number) {
         previousClose: 0,
         changePercent: 0,
         lastPriceDate: null,
+        realizedPnL: 0,
+        totalBought: 0,
+        totalSold: 0,
       };
     }
 
     const qty = Number(tx.quantity);
     const price = Number(tx.price);
+    const fees = Number(tx.fees || 0);
 
     if (tx.type === 'BUY') {
-      positions[ticker].totalInvested += qty * price;
+      positions[ticker].totalBought += qty * price + fees;
+      positions[ticker].totalInvested += qty * price + fees;
       positions[ticker].quantity += qty;
     } else {
+      const netSaleValue = qty * price - fees;
+      positions[ticker].totalSold += netSaleValue;
       if (positions[ticker].quantity > 0) {
-        // Reduz investimento proporcionalmente à quantidade vendida em relação à carteira
-        const sellRatio = Math.min(1, qty / positions[ticker].quantity);
-        positions[ticker].totalInvested -= positions[ticker].totalInvested * sellRatio;
+        const avgPrice = positions[ticker].totalInvested / positions[ticker].quantity;
+        const costOfSold = Math.min(positions[ticker].totalInvested, qty * avgPrice);
+        const saleProfit = netSaleValue - costOfSold;
+        positions[ticker].realizedPnL += saleProfit;
+
+        positions[ticker].totalInvested = Math.max(0, positions[ticker].totalInvested - costOfSold);
         positions[ticker].quantity = Math.max(0, positions[ticker].quantity - qty);
       } else {
-        // Proteção contra ordens de venda sem posição prévia
         positions[ticker].quantity = 0;
         positions[ticker].totalInvested = 0;
       }

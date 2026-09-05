@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import prisma from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
-import { getQuote, getDividends, detectMarket, getAlphaUsageStats, getYahooMonthlySeries } from '../services/marketData';
+import { getQuote, getDividends, detectMarket, getAlphaUsageStats, getYahooMonthlySeries, getDailySeries } from '../services/marketData';
 import { logAudit } from '../utils/auditLog';
 
 export async function searchStocks(req: AuthRequest, res: Response): Promise<void> {
@@ -131,10 +131,19 @@ export async function syncMonthPrices(req: AuthRequest, res: Response): Promise<
     }
 
     const stocks = await prisma.stock.findMany({
-      where: { transactions: { some: {} } },
-      select: { id: true, ticker: true, market: true },
       orderBy: { ticker: 'asc' },
     });
+
+    if (stocks.length === 0) {
+      res.json({
+        message: 'Nenhum ativo encontrado para sincronizar',
+        month: new Date().toISOString().slice(0, 7),
+        tickers: 0,
+        totalBars: 0,
+        details: [],
+      });
+      return;
+    }
 
     const now = new Date();
     const currentMonth = now.getMonth();
@@ -147,20 +156,19 @@ export async function syncMonthPrices(req: AuthRequest, res: Response): Promise<
           ? stock.market as 'BR' | 'US'
           : detectMarket(stock.ticker);
 
-        const bars = await getYahooMonthlySeries(stock.ticker, market);
+        let bars = await getYahooMonthlySeries(stock.ticker, market);
+
+        if (!bars || bars.length === 0) {
+          bars = await getDailySeries(stock.ticker, market);
+        }
 
         if (!bars || bars.length === 0) {
           results.push({ ticker: stock.ticker, bars: 0, error: 'Sem dados' });
           continue;
         }
 
-        const monthBars = bars.filter((b) => {
-          const d = new Date(`${b.date}T00:00:00`);
-          return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
-        });
-
         let saved = 0;
-        for (const bar of monthBars) {
+        for (const bar of bars) {
           const date = new Date(`${bar.date}T00:00:00`);
           await prisma.stockPrice.upsert({
             where: { stockId_date: { stockId: stock.id, date } },
@@ -189,7 +197,7 @@ export async function syncMonthPrices(req: AuthRequest, res: Response): Promise<
         results.push({ ticker: stock.ticker, bars: 0, error: error.message || 'Erro' });
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
 
     const totalBars = results.reduce((s, r) => s + r.bars, 0);

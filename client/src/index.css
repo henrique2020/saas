@@ -220,3 +220,15 @@ canvas {
   max-width: 100%;
 }
 
+/* Remove borda/outline ao clicar em qualquer gráfico Recharts */
+.recharts-wrapper,
+.recharts-wrapper *,
+.recharts-surface,
+.recharts-surface *,
+.recharts-responsive-container,
+.recharts-responsive-container * {
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+

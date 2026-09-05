@@ -53,21 +53,21 @@ export default function PnLOverview() {
           const rawStocks = res.data.byStock || res.data.stocks || [];
 
           setSummary(sumData ? {
-            unrealizedPnL: sumData.unrealizedPnL || 0,
-            realizedPnL: sumData.realizedPnL || 0,
-            totalDividends: sumData.totalDividends || 0,
+            unrealizedPnL: sumData.unrealizedPnL ?? 0,
+            realizedPnL: sumData.realizedPnL ?? 0,
+            totalDividends: sumData.totalDividends ?? 0,
             totalResult: sumData.totalResult ?? sumData.totalPnL ?? 0,
           } : null);
 
           setFixedIncome(fiData ? {
-            invested: fiData.invested || 0,
-            currentValue: fiData.currentValue || 0,
+            invested: fiData.invested ?? 0,
+            currentValue: fiData.currentValue ?? 0,
             unrealizedPnL: fiData.unrealizedPnL ?? fiData.netProfit ?? 0,
-            realizedPnL: fiData.realizedPnL || 0,
-            projectedProfit: fiData.projectedProfit || 0,
-            settledTotal: fiData.settledTotal || 0,
-            activeCount: fiData.activeCount || 0,
-            totalResult: fiData.totalResult ?? fiData.netProfit ?? 0,
+            realizedPnL: fiData.realizedPnL ?? fiData.realizedProfit ?? 0,
+            projectedProfit: fiData.projectedProfit ?? 0,
+            settledTotal: fiData.settledTotal ?? 0,
+            activeCount: fiData.activeCount ?? 0,
+            totalResult: fiData.totalResult ?? (fiData.unrealizedPnL ?? 0) + (fiData.realizedPnL ?? 0),
           } : null);
 
           setByStock(Array.isArray(rawStocks) ? rawStocks.map((s: { ticker: string; name: string; category: string; isOpen?: boolean; hasActivePosition?: boolean; unrealizedPnL?: number; realizedPnL?: number; dividends?: number; totalDividends?: number; totalResult?: number; totalPnL?: number }) => ({
@@ -75,8 +75,8 @@ export default function PnLOverview() {
             name: s.name,
             category: s.category,
             isOpen: s.isOpen ?? s.hasActivePosition ?? true,
-            unrealizedPnL: s.unrealizedPnL || 0,
-            realizedPnL: s.realizedPnL || 0,
+            unrealizedPnL: s.unrealizedPnL ?? 0,
+            realizedPnL: s.realizedPnL ?? 0,
             dividends: s.dividends ?? s.totalDividends ?? 0,
             totalResult: s.totalResult ?? s.totalPnL ?? 0,
           })) : []);
