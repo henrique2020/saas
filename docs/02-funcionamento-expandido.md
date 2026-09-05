@@ -2,6 +2,8 @@
 
 ## Visão de módulos
 - **Auth**: registro, login, refresh e usuário atual.
+- **ApiKeys**: gestão de chaves de API com hash SHA-256 e validade renovável de 6 meses.
+- **Export**: exportação enxuta de dados para Power BI, Excel e BI tools (`/api/v1/export`).
 - **Transactions**: CRUD de movimentações + importação CSV.
 - **Dividends**: dividendos centrais, manuais e cálculo consolidado.
 - **Stocks**: busca de ativos, cotação, histórico e dividendos externos.
@@ -27,6 +29,10 @@
 - `GET /me` (autenticado)
 - `PUT /profile` (autenticado) — atualiza nome e/ou e-mail (com validação de unicidade)
 - `PUT /password` (autenticado) — altera senha (requer senha atual, mín. 6 caracteres)
+- `GET /api-keys` (autenticado) — lista as chaves de API do usuário
+- `POST /api-keys` (autenticado) — gera nova chave de API (retorna a chave em texto plano uma única vez)
+- `POST /api-keys/:id/renew` (autenticado) — renova validade por +6 meses a partir da data atual
+- `DELETE /api-keys/:id` (autenticado) — revoga/exclui chave de API
 
 ### Transactions (`/transactions`) *(todas autenticadas)*
 - `GET /` — lista (filtros: `portfolioId`, `stockId`)
@@ -104,6 +110,12 @@
 
 ### Audit Logs (`/audit-logs`) *(autenticado, ADMIN)*
 - `GET /?page=1&limit=50` — lista logs paginados com dados do usuário
+
+### Export (`/v1/export`) *(autenticado via API Key: Bearer, X-API-Key ou ?api_key=...)*
+- `GET /transactions` — lista enxuta de compras e vendas de Renda Variável (`ticker`, `category`, `type`, `quantity`, `price`, `fees`, `date`, `notes`)
+- `GET /dividends` — lista enxuta de proventos (`ticker`, `type`, `amount`, `comDate`, `paymentDate`, `notes`)
+- `GET /fixed-income` — lista detalhada de títulos e aportes de Renda Fixa (`name`, `investmentType`, `yieldType`, `rate`, `maturityDate`, `taxExempt`, `settledAmount`, `settledDate`, `contributionAmount`, `contributionDate`, `daysHeld`, `applicableIrRatePercent`, `notes`)
+  - *Filtros query opcionais em todas as rotas:* `period=1m|6m|1y|5y` e `future=false` (filtra `date <= hoje`).
 
 ## Regras de negócio
 
@@ -358,6 +370,23 @@ O sistema utiliza um provider unificado em `server/src/services/marketData.ts`:
   - `/shared/:shareId/stock/:ticker` — inclui: L/P não realizado, L/P de vendas (se houver), dividendos totais, dividendos por ano e tabela de dividendos recebidos.
 - Página de auditoria: `/audit-logs` (admin-only).
 - Dark mode com overrides CSS globais para alertas, badges, inputs, hovers e charts.
+
+### Chaves de API & Exportação para Power BI / BI Tools
+- **Gestão de Chaves de API (`ApiKeyManager.tsx` / `Settings.tsx`):**
+  - O usuário autenticado pode gerar chaves de API nomeadas (ex: "Power BI Carteira").
+  - As chaves de API usam o formato `sk_live_<hex24>` e exibem o prefixo inicial (ex: `sk_live_1234...`) na lista.
+  - A chave bruta em texto plano é apresentada **apenas uma vez** no modal de criação. No banco de dados (`ApiKey`), é armazenado exclusivamente o **hash SHA-256** (`keyHash`).
+  - Cada chave possui validade inicial de **6 meses**.
+  - No painel, o usuário pode clicar no botão **Renovar (+6M)** para postergar a expiração por mais 6 meses a partir da data atual, ou **Revogar** para cancelar o acesso imediatamente.
+- **Middlewares de Autenticação (`exportAuth.ts`):**
+  - O middleware intercepta requisições para `/api/v1/export/*` e valida a chave por token Bearer, cabeçalho `X-API-Key` ou parâmetro query `?api_key=...`.
+  - Se a chave for inexistente ou expirada (`now > expiresAt`), retorna HTTP `401 Unauthorized`.
+  - Atualiza de forma assíncrona o campo `lastUsedAt` no registro da chave sem bloquear a resposta.
+- **Endpoints de Exportação Enxuta (`/api/v1/export`):**
+  - **`/transactions`**: exporta compras e vendas de Renda Variável (`ticker`, `category`, `type`, `quantity`, `price`, `fees`, `date`, `notes`).
+  - **`/dividends`**: exporta proventos recebidos e provisionados (`ticker`, `type`, `amount`, `comDate`, `paymentDate`, `notes`).
+  - **`/fixed-income`**: exporta investimentos e aportes de Renda Fixa (`name`, `investmentType`, `yieldType`, `rate`, `maturityDate`, `taxExempt`, `settledAmount`, `settledDate`, `contributionAmount`, `contributionDate`, `daysHeld`, `applicableIrRatePercent`, `notes`).
+  - **Filtros de Período e Futuro:** Aceitam os parâmetros de query `period` (`1m`, `6m`, `1y`, `5y`) e `future` (`false`/`0`/`nao`).
 
 ### Responsividade (mobile-first)
 

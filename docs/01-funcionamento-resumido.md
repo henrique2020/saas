@@ -10,9 +10,9 @@
 ## Padrão de projeto
 - **Frontend**: organização modular por páginas (`src/pages`), custom hooks reutilizáveis (`src/hooks` — `useAuth`, `useDashboard`, `useTransactions`, `useFixedIncome`), componentes reutilizáveis (`src/components` — `SummaryCards`, `Sidebar`, `AppLayout`), contextos (`src/context` — Auth + Theme), cliente HTTP central (`src/services/api.ts`) e tipos compartilhados (`src/types`).
 - **Backend**: arquitetura em camadas clara (Rotas → Controllers → Services → ORM/Banco):
-  - **Controllers** (`src/controllers/`): `authController`, `dashboardController`, `dividendController`, `fixedIncomeController`, `transactionController`, `rateController`, `stockController`, `shareController`, `auditLogController`.
+  - **Controllers** (`src/controllers/`): `authController`, `apiKeyController`, `exportController`, `dashboardController`, `dividendController`, `fixedIncomeController`, `transactionController`, `rateController`, `stockController`, `shareController`, `auditLogController`.
   - **Services** (`src/services/`): `portfolioService`, `dividendService`, `fixedIncomeService`, `marketData`.
-  - **Middlewares** (`src/middleware/`): `auth` (autenticação JWT + revogação por `tokenVersion`), `rateLimit`, `routeLogger` (registro de acesso a rotas em arquivo e banco).
+  - **Middlewares** (`src/middleware/`): `auth` (autenticação JWT + revogação por `tokenVersion`), `exportAuth` (autenticação via API Key com hash SHA-256 e expiração de 6 meses), `rateLimit`, `routeLogger` (registro de acesso a rotas em arquivo e banco).
 - **Serviço de dados de mercado**: provider unificado (`src/services/marketData.ts`) com Alpha Vantage como fonte primária e Yahoo Finance como fallback automático.
 - **Persistência**: Prisma como ORM, schema central em `server/prisma/schema.prisma` com índices otimizados em `Transaction`, `FixedIncome` e `RouteLog`.
 - **Modelo de cálculo**:
@@ -79,5 +79,11 @@
   - **L/P de vendas** (realizado) quando houver transações de venda.
 - **Rate limiting por IP** (skip em localhost para desenvolvimento).
 - **Logs de auditoria** (admin): registro de ações administrativas e execuções de CRONs com IP, usuário e detalhes.
+- **API de Exportação para Power BI / Excel & Gestão de Chaves de API**:
+  - Geração de Chaves de API seguras (hash SHA-256) na tela de Configurações (`Settings.tsx` / `ApiKeyManager.tsx`).
+  - Validade padrão de **6 meses** com renovação manual (`+6M`) no painel.
+  - Endpoints REST enxutos sob `/api/v1/export` (`/transactions`, `/dividends`, `/fixed-income`).
+  - Suporte a filtros de período (`1m`, `6m`, `1y`, `5y`) e exclusão de datas futuras (`future=false`).
+  - Helper na interface com URLs formatadas para fácil cópia e importação no Power BI (`Obter Dados -> Web`).
 - **IDs UUID** nas tabelas Transaction, StockDividend, UserDividend e ProfileShare (mais seguros em URLs).
 - Suíte automatizada inicial no backend com **Vitest**.

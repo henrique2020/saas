@@ -44,6 +44,7 @@ flowchart TD
 | **`authLimiter`** | `src/middleware/rateLimit.ts` | Aplica limite rigoroso de **10 requisições a cada 15 minutos** por IP nas rotas de login e registro (`/api/auth/login` e `/api/auth/register`). |
 | **`apiLimiter`** | `src/middleware/rateLimit.ts` | Aplica limite geral de **100 requisições a cada 15 minutos** por IP em todas as demais rotas `/api/*`. O limite é desativado para requisições originadas em `localhost` (`127.0.0.1` / `::1`). |
 | **`authMiddleware`** | `src/middleware/auth.ts` | Intercepta requisições protegidas, valida a presença e integridade do token `Bearer` no cabeçalho `Authorization`, e compara a propriedade `tokenVersion` contida no payload do JWT com o registro do usuário no banco. Se o token for inválido, expirado ou revogado (devido à troca de senha), retorna HTTP `401 Unauthorized`. |
+| **`exportAuthMiddleware`** | `src/middleware/exportAuth.ts` | Intercepta requisições às rotas de exportação (`/api/v1/export/*`), valida a presença da Chave de API (via `Authorization: Bearer`, `X-API-Key` ou `?api_key=...`), verifica o hash SHA-256 e a data de expiração (6 meses), injetando o `userId` correspondente. Atualiza `lastUsedAt` de forma assíncrona. |
 
 ---
 
@@ -51,9 +52,9 @@ flowchart TD
 
 ---
 
-### 3.1. Autenticação e Perfil (`/api/auth`)
+### 3.1. Autenticação, Perfil e Chaves de API (`/api/auth`)
 
-Todas as rotas relativas a autenticação e gestão de perfil de usuário.
+Todas as rotas relativas a autenticação, gestão de perfil de usuário e gerenciamento de chaves de API para integrações externas.
 
 | Método | Endpoint | Middlewares | Controller / Handler | Descrição |
 | :--- | :--- | :--- | :--- | :--- |
@@ -63,6 +64,10 @@ Todas as rotas relativas a autenticação e gestão de perfil de usuário.
 | `GET` | `/api/auth/me` | `routeLogger`, `apiLimiter`, `authMiddleware` | `authController.me` | Retorna as informações do usuário autenticado no momento. |
 | `PUT` | `/api/auth/profile` | `routeLogger`, `apiLimiter`, `authMiddleware` | `authController.updateProfile` | Atualiza o nome ou email do usuário autenticado. |
 | `PUT` | `/api/auth/password` | `routeLogger`, `apiLimiter`, `authMiddleware` | `authController.changePassword` | Altera a senha do usuário e incrementa `tokenVersion` (invalida tokens anteriores). |
+| `GET` | `/api/auth/api-keys` | `routeLogger`, `apiLimiter`, `authMiddleware` | `apiKeyController.listApiKeys` | Lista as chaves de API cadastradas pelo usuário (prefixo, expiração, último uso). |
+| `POST` | `/api/auth/api-keys` | `routeLogger`, `apiLimiter`, `authMiddleware` | `apiKeyController.createApiKey` | Cria uma nova chave de API com validade de 6 meses. Retorna a chave bruta apenas no momento da criação. |
+| `POST` | `/api/auth/api-keys/:id/renew` | `routeLogger`, `apiLimiter`, `authMiddleware` | `apiKeyController.renewApiKey` | Estende a data de expiração da chave de API por +6 meses a partir da data atual. |
+| `DELETE` | `/api/auth/api-keys/:id` | `routeLogger`, `apiLimiter`, `authMiddleware` | `apiKeyController.revokeApiKey` | Revoga e exclui permanentemente uma chave de API do usuário. |
 
 ---
 
@@ -198,5 +203,46 @@ Consulta aos logs de auditoria do sistema.
 | Método | Endpoint | Middlewares | Handler | Descrição |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | `routeLogger`, `apiLimiter` | Handler Inline | Retorna `{ status: 'ok', timestamp: 'ISO Date' }` para monitoramento de disponibilidade. |
+
+---
+
+### 3.11. Exportação de Dados para BI (`/api/v1/export`)
+
+Endpoints de exportação enxuta otimizados para integração com Power BI (`Obter Dados -> Web`), Excel, Python ou ferramentas de BI externas. Autenticados via `exportAuthMiddleware` (aceita token Bearer, cabeçalho `X-API-Key` ou parâmetro query `?api_key=...`).
+
+#### Parâmetros de Query Opcionais
+- `period`: Filtra os registros pelo período. Aceita `1m` (último mês), `6m` (últimos 6 meses), `1y` (último ano) ou `5y` (últimos 5 anos). Se omitido, retorna todo o histórico.
+- `future`: Filtra lançamentos futuros. Aceita `false`, `0` ou `nao` (filtra apenas lançamentos até a data atual, `date <= hoje`). Se omitido ou `true`, inclui lançamentos futuros.
+
+| Método | Endpoint | Middlewares | Controller / Handler | Descrição |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/export/transactions` | `routeLogger`, `apiLimiter`, `exportAuthMiddleware` | `exportController.exportTransactions` | Retorna o histórico de movimentações de Renda Variável (`ticker`, `category`, `type`, `quantity`, `price`, `fees`, `date`, `notes`). |
+| `GET` | `/api/v1/export/dividends` | `routeLogger`, `apiLimiter`, `exportAuthMiddleware` | `exportController.exportDividends` | Retorna o histórico de proventos recebidos e provisionados (`ticker`, `type`, `amount`, `comDate`, `paymentDate`, `notes`). |
+| `GET` | `/api/v1/export/fixed-income` | `routeLogger`, `apiLimiter`, `exportAuthMiddleware` | `exportController.exportFixedIncome` | Retorna a lista detalhada de títulos e aportes de Renda Fixa (`name`, `investmentType`, `yieldType`, `rate`, `maturityDate`, `taxExempt`, `settledAmount`, `settledDate`, `contributionAmount`, `contributionDate`, `daysHeld`, `applicableIrRatePercent`, `notes`). |
+
+#### Exemplo de Requisição no Power BI / HTTP
+
+```http
+GET /api/v1/export/transactions?period=1y&future=false&api_key=sk_live_1234567890abcdef HTTP/1.1
+Host: localhost:3000
+Accept: application/json
+```
+
+#### Exemplo de Resposta (JSON)
+
+```json
+[
+  {
+    "ticker": "PETR4",
+    "category": "ACAO",
+    "type": "BUY",
+    "quantity": 100,
+    "price": 35.50,
+    "fees": 2.50,
+    "date": "2026-01-15",
+    "notes": "Aporte inicial"
+  }
+]
+```
 
 ---
