@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 
 import axios from 'axios';
 
+import ApiKeyManager from '../components/ApiKeyManager';
+
 export default function Settings() {
   const { user } = useAuth();
   const [name, setName] = useState(user?.name || '');
@@ -151,6 +153,11 @@ export default function Settings() {
               <Lock size={16} /> {passwordLoading ? 'Alterando...' : 'Alterar Senha'}
             </button>
           </form>
+        </section>
+
+        {/* API Keys & Power BI Integration section */}
+        <section className="bg-white rounded-xl p-4 sm:p-6 shadow-sm border border-border">
+          <ApiKeyManager />
         </section>
       </main>
     );
