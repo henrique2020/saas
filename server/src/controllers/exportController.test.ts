@@ -1,6 +1,19 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Response } from 'express';
 import { hashApiKey } from '../utils/apiKey';
-import { parseExportFilters } from './exportController';
+import type { ExportAuthRequest } from '../middleware/exportAuth';
+
+const mockCalculateUserDividends = vi.hoisted(() => vi.fn());
+
+vi.mock('../services/dividendService', () => ({
+  calculateUserDividends: mockCalculateUserDividends,
+}));
+
+import {
+  exportDividends,
+  formatDividendsForExport,
+  parseExportFilters,
+} from './exportController';
 
 describe('Export Controller & Auth Logic Safeguards', () => {
   it('extrai chave de API de headers Bearer, X-API-Key e Query Param', () => {
@@ -225,6 +238,128 @@ describe('Export Controller & Auth Logic Safeguards', () => {
       daysHeld: 365,
       applicableIrRatePercent: 17.5,
       notes: 'Resgate no vencimento',
+    });
+  });
+
+  describe('exportDividends (automáticos + manuais)', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    it('inclui dividendos automáticos e manuais ordenados por data de pagamento', async () => {
+      mockCalculateUserDividends.mockResolvedValue({
+        dividends: [
+          {
+            source: 'manual',
+            ticker: 'PETR4',
+            stockName: 'Petrobras',
+            amountPerShare: 1.5,
+            sharesHeld: 100,
+            totalAmount: 150,
+            exDate: new Date('2026-03-02T00:00:00.000Z'),
+            comDate: new Date('2026-03-01T00:00:00.000Z'),
+            paymentDate: new Date('2026-03-15T00:00:00.000Z'),
+            type: 'JCP',
+            notes: 'Lançamento manual',
+          },
+          {
+            source: 'auto',
+            ticker: 'HGLG11',
+            stockName: 'CSHG Logística',
+            amountPerShare: 1.1,
+            sharesHeld: 20,
+            totalAmount: 22.000000000000004,
+            exDate: new Date('2026-01-02T00:00:00.000Z'),
+            comDate: new Date('2026-01-01T00:00:00.000Z'),
+            paymentDate: new Date('2026-01-15T00:00:00.000Z'),
+            type: 'RENDIMENTO',
+          },
+        ],
+        totalAmount: 172,
+      });
+
+      const req = { userId: 10, query: {} } as unknown as ExportAuthRequest;
+      const res: Partial<Response> = {};
+      res.status = vi.fn().mockReturnValue(res);
+      res.json = vi.fn().mockReturnValue(res);
+
+      await exportDividends(req, res as Response);
+
+      expect(mockCalculateUserDividends).toHaveBeenCalledWith(10);
+      expect(res.json).toHaveBeenCalledWith([
+        {
+          ticker: 'HGLG11',
+          type: 'RENDIMENTO',
+          amount: 22,
+          comDate: '2026-01-01',
+          paymentDate: '2026-01-15',
+          notes: null,
+        },
+        {
+          ticker: 'PETR4',
+          type: 'JCP',
+          amount: 150,
+          comDate: '2026-03-01',
+          paymentDate: '2026-03-15',
+          notes: 'Lançamento manual',
+        },
+      ]);
+    });
+
+    it('aplica filtros period e future=false corretamente sobre automáticos e manuais', () => {
+      const now = new Date(2026, 5, 15); // 2026-06-15
+      const startDate = new Date(2026, 4, 15); // 2026-05-15
+
+      const formatted = formatDividendsForExport(
+        [
+          {
+            ticker: 'VALE3',
+            type: 'DIVIDENDO',
+            totalAmount: 50,
+            comDate: new Date('2026-04-01T00:00:00.000Z'),
+            paymentDate: new Date('2026-04-15T00:00:00.000Z'), // fora do período (< 2026-05-15)
+          },
+          {
+            ticker: 'ITUB4',
+            type: 'JCP',
+            totalAmount: 35.5,
+            comDate: new Date('2026-05-01T00:00:00.000Z'),
+            paymentDate: new Date('2026-05-15T00:00:00.000Z'), // exatamente no startDate
+          },
+          {
+            ticker: 'BBAS3',
+            type: 'DIVIDENDO',
+            totalAmount: 80,
+            comDate: new Date('2026-06-20T00:00:00.000Z'),
+            paymentDate: new Date('2026-07-05T00:00:00.000Z'), // futuro (> 2026-06-15)
+          },
+        ],
+        { startDate, includeFuture: false },
+        now,
+      );
+
+      expect(formatted).toEqual([
+        {
+          ticker: 'ITUB4',
+          type: 'JCP',
+          amount: 35.5,
+          comDate: '2026-05-01',
+          paymentDate: '2026-05-15',
+          notes: null,
+        },
+      ]);
+    });
+
+    it('retorna 500 se o cálculo de dividendos falhar', async () => {
+      mockCalculateUserDividends.mockRejectedValue(new Error('DB error'));
+      const req = { userId: 10, query: {} } as unknown as ExportAuthRequest;
+      const res: Partial<Response> = {};
+      res.status = vi.fn().mockReturnValue(res);
+      res.json = vi.fn().mockReturnValue(res);
+
+      await exportDividends(req, res as Response);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Erro ao exportar proventos' });
     });
   });
 });

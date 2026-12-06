@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { ExportAuthRequest } from '../middleware/exportAuth';
 import prisma from '../lib/prisma';
+import { calculateUserDividends } from '../services/dividendService';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -20,6 +21,46 @@ function calculateIrRatePercent(days: number, taxExempt: boolean): number {
 
 function formatDate(date: Date): string {
   return date.toISOString().split('T')[0];
+}
+
+function formatLocalCalendarDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Filtra, ordena e formata proventos calculados (automáticos e manuais) para exportação enxuta.
+ */
+export function formatDividendsForExport(
+  dividends: Array<{
+    ticker: string;
+    type: string;
+    totalAmount: number;
+    comDate: Date;
+    paymentDate: Date;
+    notes?: string | null;
+  }>,
+  filters: { startDate: Date | null; includeFuture: boolean },
+  now: Date = new Date(),
+) {
+  const startDateStr = filters.startDate ? formatLocalCalendarDate(filters.startDate) : null;
+  const todayStr = formatLocalCalendarDate(now);
+
+  return dividends
+    .filter((div) => {
+      const paymentDateStr = formatDate(div.paymentDate);
+      if (startDateStr && paymentDateStr < startDateStr) return false;
+      if (!filters.includeFuture && paymentDateStr > todayStr) return false;
+      return true;
+    })
+    .map((div) => ({
+      ticker: div.ticker,
+      type: div.type,
+      amount: Math.round(div.totalAmount * 100) / 100,
+      comDate: formatDate(div.comDate),
+      paymentDate: formatDate(div.paymentDate),
+      notes: div.notes || null,
+    }))
+    .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate) || a.ticker.localeCompare(b.ticker));
 }
 
 /**
@@ -108,47 +149,15 @@ export async function exportTransactions(req: ExportAuthRequest, res: Response):
 }
 
 /**
- * Endpoint de exportação enxuta de proventos de Renda Variável (dividendos, JCP, rendimentos) para Power BI.
+ * Endpoint de exportação enxuta de proventos de Renda Variável (automáticos + manuais: dividendos, JCP, rendimentos) para Power BI.
  */
 export async function exportDividends(req: ExportAuthRequest, res: Response): Promise<void> {
   const userId = req.userId!;
-  const { startDate, includeFuture } = parseExportFilters(req.query);
-  const today = new Date();
+  const filters = parseExportFilters(req.query);
 
   try {
-    const dateFilter: { gte?: Date; lte?: Date } = {};
-    if (startDate) {
-      dateFilter.gte = startDate;
-    }
-    if (!includeFuture) {
-      dateFilter.lte = today;
-    }
-
-    const whereClause: { userId: number; paymentDate?: { gte?: Date; lte?: Date } } = { userId };
-    if (Object.keys(dateFilter).length > 0) {
-      whereClause.paymentDate = dateFilter;
-    }
-
-    const dividends = await prisma.userDividend.findMany({
-      where: whereClause,
-      include: {
-        stock: {
-          select: {
-            ticker: true,
-          },
-        },
-      },
-      orderBy: { paymentDate: 'asc' },
-    });
-
-    const result = dividends.map((div) => ({
-      ticker: div.stock.ticker,
-      type: div.type,
-      amount: Number(div.amount),
-      comDate: formatDate(div.comDate),
-      paymentDate: formatDate(div.paymentDate),
-      notes: div.notes || null,
-    }));
+    const { dividends } = await calculateUserDividends(userId);
+    const result = formatDividendsForExport(dividends, filters);
 
     res.json(result);
   } catch {
