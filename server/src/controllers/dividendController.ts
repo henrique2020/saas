@@ -1,7 +1,6 @@
 import { Response } from 'express';
 import prisma from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
-import { detectCategory } from '../utils/stockCategory';
 import { logAudit } from '../utils/auditLog';
 import { getExDate } from '../utils/dateBR';
 import { calculateUserDividends } from '../services/dividendService';
@@ -51,12 +50,13 @@ export async function createStockDividend(req: AuthRequest, res: Response): Prom
       return;
     }
 
-    let stock = await prisma.stock.findUnique({ where: { ticker: ticker.toUpperCase() } });
+    const normalizedTicker = String(ticker).trim().toUpperCase();
+    const stock = await prisma.stock.findUnique({ where: { ticker: normalizedTicker } });
     if (!stock) {
-      const market = /\d+$/.test(ticker) && ticker.length <= 6 ? 'BR' : 'US';
-      stock = await prisma.stock.create({
-        data: { ticker: ticker.toUpperCase(), name: ticker.toUpperCase(), market, category: detectCategory(ticker.toUpperCase(), market) },
+      res.status(400).json({
+        error: `Ticker "${normalizedTicker}" não está cadastrado nos ativos aceitos pelo portal.`,
       });
+      return;
     }
 
     const parsedComDate = new Date(comDate);
@@ -255,12 +255,10 @@ export async function importStockDividendsCsv(req: AuthRequest, res: Response): 
     let created = 0;
     for (const [index, item] of toCreate.entries()) {
       try {
-        let stock = await prisma.stock.findUnique({ where: { ticker: item.ticker } });
+        const stock = await prisma.stock.findUnique({ where: { ticker: item.ticker } });
         if (!stock) {
-          const market = /\d+$/.test(item.ticker) && item.ticker.length <= 6 ? 'BR' : 'US';
-          stock = await prisma.stock.create({
-            data: { ticker: item.ticker, name: item.ticker, market, category: detectCategory(item.ticker, market) },
-          });
+          errors.push(`Linha ${startIdx + index + 1}: ticker "${item.ticker}" não está cadastrado nos ativos aceitos pelo portal`);
+          continue;
         }
 
         await prisma.stockDividend.create({
@@ -331,12 +329,13 @@ export async function createManualUserDividend(req: AuthRequest, res: Response):
       return;
     }
 
-    let stock = await prisma.stock.findUnique({ where: { ticker: ticker.toUpperCase() } });
+    const normalizedTicker = String(ticker).trim().toUpperCase();
+    const stock = await prisma.stock.findUnique({ where: { ticker: normalizedTicker } });
     if (!stock) {
-      const market = /\d+$/.test(ticker) && ticker.length <= 6 ? 'BR' : 'US';
-      stock = await prisma.stock.create({
-        data: { ticker: ticker.toUpperCase(), name: ticker.toUpperCase(), market, category: detectCategory(ticker.toUpperCase(), market) },
+      res.status(400).json({
+        error: `Ticker "${normalizedTicker}" não está cadastrado nos ativos aceitos pelo portal.`,
       });
+      return;
     }
 
     const dividend = await prisma.userDividend.create({

@@ -98,9 +98,9 @@ export default function NewTransaction() {
   const isAdmin = user?.role === 'ADMIN';
 
   useEffect(() => {
-    api.get('/dashboard/summary')
+    api.get('/stocks/accepted')
       .then((res) => {
-        const tickers = (res.data.positions || []).map((p: { ticker: string }) => p.ticker);
+        const tickers = (res.data || []).map((s: { ticker: string }) => s.ticker);
         setKnownTickers(tickers);
       })
       .catch(() => {});

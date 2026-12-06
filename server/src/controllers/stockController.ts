@@ -3,6 +3,257 @@ import prisma from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { getQuote, getDividends, detectMarket, getAlphaUsageStats, getYahooMonthlySeries, getDailySeries } from '../services/marketData';
 import { logAudit } from '../utils/auditLog';
+import { summarizeTickerHolders, validateStockInput } from '../utils/stockCategory';
+
+/**
+ * Lista todos os tickers aceitos/cadastrados no portal para autocompletar e seleção pelos usuários.
+ */
+export async function listAcceptedStocks(_req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const stocks = await prisma.stock.findMany({
+      orderBy: { ticker: 'asc' },
+      select: {
+        id: true,
+        ticker: true,
+        name: true,
+        market: true,
+        category: true,
+        sector: true,
+        segment: true,
+      },
+    });
+    res.json(stocks);
+  } catch (error) {
+    console.error('List accepted stocks error:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+}
+
+/**
+ * Lista todos os tickers aceitos para a administração, incluindo quantidade de usuários
+ * com cotas em aberto (`holdersCount`), total de cotas (`totalShares`) e total de movimentações.
+ */
+export async function listAdminStocks(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (req.userRole !== 'ADMIN') {
+      res.status(403).json({ error: 'Acesso restrito a administradores' });
+      return;
+    }
+
+    const [stocks, transactions] = await Promise.all([
+      prisma.stock.findMany({ orderBy: { ticker: 'asc' } }),
+      prisma.transaction.findMany({
+        select: { stockId: true, userId: true, type: true, quantity: true },
+      }),
+    ]);
+
+    const txByStock = new Map<number, Array<{ userId: number; type: string; quantity: unknown }>>();
+    for (const tx of transactions) {
+      const list = txByStock.get(tx.stockId);
+      if (list) list.push(tx);
+      else txByStock.set(tx.stockId, [tx]);
+    }
+
+    const result = stocks.map((stock) => {
+      const summary = summarizeTickerHolders(txByStock.get(stock.id) || []);
+      return {
+        ...stock,
+        holdersCount: summary.holdersCount,
+        totalShares: summary.totalShares,
+        transactionsCount: summary.transactionsCount,
+      };
+    });
+
+    res.json(result);
+  } catch (error) {
+    console.error('List admin stocks error:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+}
+
+/**
+ * Cadastra um novo ticker aceito pelo portal (restrito a administradores).
+ */
+export async function createAdminStock(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (req.userRole !== 'ADMIN') {
+      res.status(403).json({ error: 'Acesso restrito a administradores' });
+      return;
+    }
+
+    const { error, data } = validateStockInput(req.body);
+    if (error || !data) {
+      res.status(400).json({ error });
+      return;
+    }
+
+    const existing = await prisma.stock.findUnique({ where: { ticker: data.ticker } });
+    if (existing) {
+      res.status(409).json({ error: `O ticker "${data.ticker}" já está cadastrado` });
+      return;
+    }
+
+    const created = await prisma.stock.create({ data });
+
+    await logAudit({
+      userId: req.userId,
+      action: 'STOCK_CREATE',
+      entity: 'Stock',
+      entityId: created.id,
+      details: `${created.ticker} (${created.category}${created.sector ? `, setor: ${created.sector}` : ''}${created.segment ? `, segmento: ${created.segment}` : ''})`,
+      ip: req.ip,
+    });
+
+    res.status(201).json({
+      ...created,
+      holdersCount: 0,
+      totalShares: 0,
+      transactionsCount: 0,
+    });
+  } catch (error) {
+    console.error('Create admin stock error:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+}
+
+/**
+ * Atualiza um ticker aceito existente (restrito a administradores).
+ */
+export async function updateAdminStock(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (req.userRole !== 'ADMIN') {
+      res.status(403).json({ error: 'Acesso restrito a administradores' });
+      return;
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID inválido' });
+      return;
+    }
+
+    const existing = await prisma.stock.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Ticker não encontrado' });
+      return;
+    }
+
+    const { error, data } = validateStockInput(req.body);
+    if (error || !data) {
+      res.status(400).json({ error });
+      return;
+    }
+
+    const duplicate = await prisma.stock.findFirst({
+      where: { ticker: data.ticker, NOT: { id } },
+    });
+    if (duplicate) {
+      res.status(409).json({ error: `Já existe outro ativo com o ticker "${data.ticker}"` });
+      return;
+    }
+
+    const updated = await prisma.stock.update({
+      where: { id },
+      data,
+    });
+
+    const txs = await prisma.transaction.findMany({
+      where: { stockId: id },
+      select: { userId: true, type: true, quantity: true },
+    });
+    const summary = summarizeTickerHolders(txs);
+
+    await logAudit({
+      userId: req.userId,
+      action: 'STOCK_UPDATE',
+      entity: 'Stock',
+      entityId: id,
+      details: `${updated.ticker} (${updated.category}${updated.sector ? `, setor: ${updated.sector}` : ''}${updated.segment ? `, segmento: ${updated.segment}` : ''})`,
+      ip: req.ip,
+    });
+
+    res.json({
+      ...updated,
+      holdersCount: summary.holdersCount,
+      totalShares: summary.totalShares,
+      transactionsCount: summary.transactionsCount,
+    });
+  } catch (error) {
+    console.error('Update admin stock error:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+}
+
+/**
+ * Remove um ticker aceito (restrito a administradores).
+ * Se houver usuário(s) com cotas ou movimentações vinculadas e `confirm=true` não for informado,
+ * retorna HTTP 409 solicitando confirmação explícita antes de excluir o ativo e seus vínculos.
+ */
+export async function deleteAdminStock(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (req.userRole !== 'ADMIN') {
+      res.status(403).json({ error: 'Acesso restrito a administradores' });
+      return;
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID inválido' });
+      return;
+    }
+
+    const existing = await prisma.stock.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Ticker não encontrado' });
+      return;
+    }
+
+    const txs = await prisma.transaction.findMany({
+      where: { stockId: id },
+      select: { userId: true, type: true, quantity: true },
+    });
+    const summary = summarizeTickerHolders(txs);
+
+    const confirmed = req.query.confirm === 'true' || req.body?.confirm === true;
+    if ((summary.holdersCount > 0 || summary.transactionsCount > 0) && !confirmed) {
+      const errorMessage =
+        summary.holdersCount > 0
+          ? `Existem ${summary.holdersCount} usuário(s) com cotas de ${existing.ticker} (${summary.totalShares} cotas). Confirme para remover o ticker e todos os registros vinculados.`
+          : `Existem ${summary.transactionsCount} movimentação(ões) históricas vinculadas a ${existing.ticker}. Confirme para remover o ticker e todos os registros vinculados.`;
+
+      res.status(409).json({
+        requiresConfirmation: true,
+        holdersCount: summary.holdersCount,
+        totalShares: summary.totalShares,
+        transactionsCount: summary.transactionsCount,
+        error: errorMessage,
+      });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.stockPrice.deleteMany({ where: { stockId: id } });
+      await tx.stockDividend.deleteMany({ where: { stockId: id } });
+      await tx.userDividend.deleteMany({ where: { stockId: id } });
+      await tx.transaction.deleteMany({ where: { stockId: id } });
+      await tx.stock.delete({ where: { id } });
+    });
+
+    await logAudit({
+      userId: req.userId,
+      action: 'STOCK_DELETE',
+      entity: 'Stock',
+      entityId: id,
+      details: `${existing.ticker} (${existing.category}) removido — holders: ${summary.holdersCount}, txs: ${summary.transactionsCount}`,
+      ip: req.ip,
+    });
+
+    res.status(204).send();
+  } catch (error) {
+    console.error('Delete admin stock error:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+}
 
 export async function searchStocks(req: AuthRequest, res: Response): Promise<void> {
   try {

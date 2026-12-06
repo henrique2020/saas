@@ -19,7 +19,6 @@ import { startPriceSyncCron } from './jobs/priceSync';
 import { startDividendSyncCron } from './jobs/dividendSync';
 import { authLimiter, apiLimiter } from './middleware/rateLimit';
 import { routeLogger } from './middleware/routeLogger';
-import { syncStockCategories } from './utils/stockCategory';
 
 dotenv.config();
 
@@ -58,7 +57,6 @@ app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   startPriceSyncCron();
   startDividendSyncCron();
-  syncStockCategories();
 });
 
 export default app;

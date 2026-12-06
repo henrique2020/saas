@@ -6,12 +6,22 @@ export interface User {
   createdAt?: string;
 }
 
+export type StockCategory = 'ACAO' | 'FII' | 'ETF' | 'BDR' | 'REIT' | 'CRIPTO' | 'OUTRO';
+
 export interface Stock {
   id: number;
   ticker: string;
   name: string;
   market: 'BR' | 'US';
-  sector?: string;
+  category: StockCategory | string;
+  sector?: string | null;
+  segment?: string | null;
+}
+
+export interface AdminStock extends Stock {
+  holdersCount: number;
+  totalShares: number;
+  transactionsCount: number;
 }
 
 export interface Transaction {

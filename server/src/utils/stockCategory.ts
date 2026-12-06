@@ -1,66 +1,147 @@
-// Known BR ETF tickers (not exhaustive, but covers major ones)
-const BR_ETFS = new Set([
-  'BOVA11', 'IVVB11', 'SMAL11', 'DIVO11', 'BRAX11', 'ECOO11', 'FIND11',
-  'GOVE11', 'MATB11', 'PIBB11', 'ISUS11', 'BOVV11', 'XBOV11', 'BBOV11',
-  'BOVB11', 'HASH11', 'QBTC11', 'QETH11', 'ETHE11', 'BITH11', 'DEFI11',
-  'NFTS11', 'WEB311', 'META11', 'TECB11', 'NASD11', 'SPXI11', 'SPXB11',
-  'USTK11', 'WRLD11', 'ACWI11', 'EURP11', 'XINA11', 'ASIA11', 'GOLD11',
-  'IMAB11', 'IRFM11', 'FIXA11', 'B5P211', 'IB5M11', 'IMBB11', 'NTNS11',
-  'COIN11',
-]);
+import { detectMarket } from '../services/marketData';
 
-/**
- * Auto-detect stock category based on ticker pattern (BR market).
- * - BDR: ends in 34, 35, or 39
- * - ETF: known ETF tickers or 6+ chars ending in 11 that are in the ETF set
- * - FII: 6+ chars ending in 11 (not in ETF set)
- * - ACAO: everything else
- */
-export function detectCategory(ticker: string, market: string): string {
-  if (market === 'US') return 'ACAO';
+/** Tipos de ativo aceitos pelo portal no cadastro de tickers. */
+export const ACCEPTED_STOCK_CATEGORIES = [
+  'ACAO',
+  'FII',
+  'ETF',
+  'BDR',
+  'REIT',
+  'CRIPTO',
+  'OUTRO',
+] as const;
 
-  const upper = ticker.toUpperCase();
+export type StockCategory = (typeof ACCEPTED_STOCK_CATEGORIES)[number];
 
-  // BDRs end in 34, 35, or 39
-  if (/\d{2}$/.test(upper)) {
-    const suffix = upper.slice(-2);
-    if (['34', '35', '39'].includes(suffix)) return 'BDR';
-  }
+/** Mercados aceitos para consulta de cotações. */
+export const ACCEPTED_MARKETS = ['BR', 'US'] as const;
+export type StockMarket = (typeof ACCEPTED_MARKETS)[number];
 
-  // ETFs / FIIs: 6+ chars ending in 11
-  if (upper.length >= 5 && upper.endsWith('11')) {
-    if (BR_ETFS.has(upper)) return 'ETF';
-    return 'FII';
-  }
+/** Dados normalizados e validados para criação ou edição de um ticker aceito. */
+export interface ValidatedStockData {
+  ticker: string;
+  name: string;
+  market: StockMarket;
+  category: StockCategory;
+  sector: string | null;
+  segment: string | null;
+}
 
-  return 'ACAO';
+/** Resumo de usuários com posição em um ticker específico. */
+export interface TickerHoldersSummary {
+  holdersCount: number;
+  totalShares: number;
+  transactionsCount: number;
+}
+
+function normalizeOptionalField(value: unknown, maxLength: number): { value: string | null; tooLong: boolean } {
+  if (value === undefined || value === null) return { value: null, tooLong: false };
+  const trimmed = String(value).trim();
+  if (!trimmed) return { value: null, tooLong: false };
+  if (trimmed.length > maxLength) return { value: trimmed, tooLong: true };
+  return { value: trimmed, tooLong: false };
 }
 
 /**
- * On startup, recategorize all existing stocks that still have default "ACAO"
- * but match FII/ETF/BDR patterns.
+ * Valida e normaliza os campos de entrada para cadastro/edição de um ticker aceito.
+ * Exige `ticker` e `category` válidos; `sector`, `segment`, `name` e `market` são opcionais.
  */
-export async function syncStockCategories(): Promise<void> {
-  try {
-    const prisma = (await import('../lib/prisma')).default;
-    const stocks = await prisma.stock.findMany();
-    let updated = 0;
-
-    for (const stock of stocks) {
-      const correct = detectCategory(stock.ticker, stock.market);
-      if (stock.category !== correct) {
-        await prisma.stock.update({
-          where: { id: stock.id },
-          data: { category: correct },
-        });
-        updated++;
-      }
-    }
-
-    if (updated > 0) {
-      console.log(`[StockCategory] Recategorized ${updated} stock(s)`);
-    }
-  } catch (err) {
-    console.error('[StockCategory] Sync failed:', err);
+export function validateStockInput(body: Record<string, unknown> | null | undefined): {
+  error?: string;
+  data?: ValidatedStockData;
+} {
+  const ticker = String(body?.ticker ?? '').trim().toUpperCase();
+  if (!ticker) {
+    return { error: 'Ticker é obrigatório' };
   }
+  if (ticker.length > 20) {
+    return { error: 'Ticker deve ter no máximo 20 caracteres' };
+  }
+  if (!/^[A-Z0-9._-]+$/.test(ticker)) {
+    return { error: 'Ticker inválido. Use apenas letras, números, ".", "_" ou "-"' };
+  }
+
+  const rawCategory = String(body?.category ?? '').trim().toUpperCase();
+  if (!rawCategory) {
+    return { error: 'Tipo do ativo é obrigatório' };
+  }
+  if (!ACCEPTED_STOCK_CATEGORIES.includes(rawCategory as StockCategory)) {
+    return { error: `Tipo inválido. Use: ${ACCEPTED_STOCK_CATEGORIES.join(', ')}` };
+  }
+  const category = rawCategory as StockCategory;
+
+  const rawMarket = body?.market !== undefined && body?.market !== null ? String(body.market).trim().toUpperCase() : '';
+  let market: StockMarket;
+  if (rawMarket) {
+    if (!ACCEPTED_MARKETS.includes(rawMarket as StockMarket)) {
+      return { error: `Mercado inválido. Use: ${ACCEPTED_MARKETS.join(', ')}` };
+    }
+    market = rawMarket as StockMarket;
+  } else {
+    market = detectMarket(ticker);
+  }
+
+  const nameRes = normalizeOptionalField(body?.name, 200);
+  if (nameRes.tooLong) {
+    return { error: 'Nome deve ter no máximo 200 caracteres' };
+  }
+
+  const sectorRes = normalizeOptionalField(body?.sector, 100);
+  if (sectorRes.tooLong) {
+    return { error: 'Setor deve ter no máximo 100 caracteres' };
+  }
+
+  const segmentRes = normalizeOptionalField(body?.segment, 100);
+  if (segmentRes.tooLong) {
+    return { error: 'Segmento deve ter no máximo 100 caracteres' };
+  }
+
+  return {
+    data: {
+      ticker,
+      name: nameRes.value || ticker,
+      market,
+      category,
+      sector: sectorRes.value,
+      segment: segmentRes.value,
+    },
+  };
+}
+
+/**
+ * Calcula quantos usuários possuem cotas líquidas positivas (> 0) de um ticker
+ * a partir da lista de transações desse ativo.
+ */
+export function summarizeTickerHolders(
+  transactions: Array<{ userId: number; type: string; quantity: unknown }>,
+): TickerHoldersSummary {
+  const balances = new Map<number, number>();
+
+  for (const tx of transactions) {
+    const qty = Number(tx.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+
+    const current = balances.get(tx.userId) ?? 0;
+    if (tx.type === 'BUY') {
+      balances.set(tx.userId, current + qty);
+    } else if (tx.type === 'SELL') {
+      balances.set(tx.userId, Math.max(0, current - qty));
+    }
+  }
+
+  let holdersCount = 0;
+  let totalShares = 0;
+
+  for (const balance of balances.values()) {
+    if (balance > 0) {
+      holdersCount++;
+      totalShares += balance;
+    }
+  }
+
+  return {
+    holdersCount,
+    totalShares,
+    transactionsCount: transactions.length,
+  };
 }

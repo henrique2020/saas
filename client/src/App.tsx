@@ -15,6 +15,7 @@ import ClosedPositions from './pages/ClosedPositions';
 import PnLOverview from './pages/PnLOverview';
 import AdminDividends from './pages/AdminDividends';
 import AdminRates from './pages/AdminRates';
+import AdminTickers from './pages/AdminTickers';
 import FixedIncome from './pages/FixedIncome';
 import Movements from './pages/Movements';
 import AppLayout from './components/AppLayout';
@@ -57,6 +58,7 @@ function AppRoutes() {
       <Route path="/renda-fixa" element={<ProtectedRoute><FixedIncome /></ProtectedRoute>} />
       <Route path="/audit-logs" element={<ProtectedRoute><AuditLogs /></ProtectedRoute>} />
       <Route path="/admin/taxas" element={<ProtectedRoute><AdminRates /></ProtectedRoute>} />
+      <Route path="/admin/tickers" element={<ProtectedRoute><AdminTickers /></ProtectedRoute>} />
       <Route path="/admin/dividendos-automaticos" element={<ProtectedRoute><AdminDividends /></ProtectedRoute>} />
       <Route path="/shared/:shareId" element={<ProtectedRoute><SharedDashboard /></ProtectedRoute>} />
       <Route path="/shared/:shareId/stock/:ticker" element={<ProtectedRoute><SharedStockDetail /></ProtectedRoute>} />

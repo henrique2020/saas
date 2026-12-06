@@ -42,8 +42,9 @@ model Stock {
   ticker         String           @unique @db.VarChar(20)
   name           String           @db.VarChar(200)
   market         String           @db.VarChar(5) // BR or US
-  category       String           @default("ACAO") @db.VarChar(10) // ACAO, FII, ETF, BDR
+  category       String           @default("ACAO") @db.VarChar(20) // ACAO, FII, ETF, BDR, REIT, CRIPTO, OUTRO
   sector         String?          @db.VarChar(100)
+  segment        String?          @db.VarChar(100)
   transactions   Transaction[]
   userDividends  UserDividend[]
   stockDividends StockDividend[]

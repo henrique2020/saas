@@ -255,12 +255,15 @@ export default function Dashboard() {
   const fiPnL = fi?.unrealizedProfit ?? 0;
   const fiPnLPercent = fiInvested > 0 ? (fiPnL / fiInvested) * 100 : 0;
 
-  // Composição de renda variável por categoria (Ações, FIIs, ETFs, BDRs)
+  // Composição de renda variável por categoria (Ações, FIIs, ETFs, BDRs, REITs, Cripto, Outros)
   const categoryLabels: Record<string, string> = {
     ACAO: 'Ações',
     FII: 'FIIs',
     ETF: 'ETFs',
     BDR: 'BDRs',
+    REIT: 'REITs',
+    CRIPTO: 'Cripto',
+    OUTRO: 'Outros',
   };
   const compositionData = (rv?.byCategory || [])
     .filter((c) => c.currentValue > 0)

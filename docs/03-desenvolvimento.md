@@ -160,11 +160,10 @@ Exemplo: ampliar `transactions/import-csv` com nova coluna.
 4. Atualize tipos em `client/src/types/index.ts` (se necessário).
 5. Atualize documentação de formato (template CSV e docs).
 
-Exemplo: adicionar novo ETF brasileiro à lista.
+Exemplo: adicionar novo tipo de ativo aceito no cadastro de tickers.
 
-1. Edite `server/src/utils/stockCategory.ts`.
-2. Adicione o ticker ao `Set` `BR_ETFS`.
-3. Reinicie o backend (a `syncStockCategories()` recategorizará automaticamente).
+1. Adicione o novo tipo à constante `ACCEPTED_STOCK_CATEGORIES` em `server/src/utils/stockCategory.ts`.
+2. Inclua o rótulo e badge correspondentes em `client/src/types/index.ts`, `client/src/pages/AdminTickers.tsx` e `client/src/pages/Dashboard.tsx`.
 
 Exemplo: evoluir compartilhamento de perfil.
 

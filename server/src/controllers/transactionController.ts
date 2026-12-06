@@ -1,12 +1,6 @@
 import { Response } from 'express';
 import prisma from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
-import { detectCategory } from '../utils/stockCategory';
-
-function detectMarket(ticker: string): string {
-  if (/\d+$/.test(ticker) && ticker.length <= 6) return 'BR';
-  return 'US';
-}
 
 export async function listTransactions(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -43,12 +37,13 @@ export async function createTransaction(req: AuthRequest, res: Response): Promis
       return;
     }
 
-    let stock = await prisma.stock.findUnique({ where: { ticker: ticker.toUpperCase() } });
+    const normalizedTicker = String(ticker).trim().toUpperCase();
+    const stock = await prisma.stock.findUnique({ where: { ticker: normalizedTicker } });
     if (!stock) {
-      const market = detectMarket(ticker);
-      stock = await prisma.stock.create({
-        data: { ticker: ticker.toUpperCase(), name: ticker.toUpperCase(), market, category: detectCategory(ticker.toUpperCase(), market) },
+      res.status(400).json({
+        error: `Ticker "${normalizedTicker}" não está cadastrado nos ativos aceitos pelo portal.`,
       });
+      return;
     }
 
     let targetPortfolioId = portfolioId;
@@ -154,7 +149,7 @@ export async function importTransactionsCsv(req: AuthRequest, res: Response): Pr
     const startIdx = firstLine.includes('ticker') || firstLine.includes('operação') || firstLine.includes('operacao') ? 1 : 0;
 
     const errors: string[] = [];
-    const toCreate: Array<{ ticker: string; type: string; quantity: number; price: number; date: Date }> = [];
+    const toCreate: Array<{ lineNumber: number; ticker: string; type: string; quantity: number; price: number; date: Date }> = [];
 
     for (let i = startIdx; i < lines.length; i++) {
       const parts = lines[i].split(';').map((p) => p.trim());
@@ -180,7 +175,7 @@ export async function importTransactionsCsv(req: AuthRequest, res: Response): Pr
       const parsedDate = new Date(dataStr);
       if (isNaN(parsedDate.getTime())) { errors.push(`Linha ${i + 1}: data inválida "${dataStr}" (use AAAA-MM-DD)`); continue; }
 
-      toCreate.push({ ticker: ticker.toUpperCase(), type, quantity: cotas, price: valor, date: parsedDate });
+      toCreate.push({ lineNumber: i + 1, ticker: ticker.trim().toUpperCase(), type, quantity: cotas, price: valor, date: parsedDate });
     }
 
     if (toCreate.length === 0) {
@@ -198,12 +193,10 @@ export async function importTransactionsCsv(req: AuthRequest, res: Response): Pr
 
     let created = 0;
     for (const item of toCreate) {
-      let stock = await prisma.stock.findUnique({ where: { ticker: item.ticker } });
+      const stock = await prisma.stock.findUnique({ where: { ticker: item.ticker } });
       if (!stock) {
-        const market = detectMarket(item.ticker);
-        stock = await prisma.stock.create({
-          data: { ticker: item.ticker, name: item.ticker, market, category: detectCategory(item.ticker, market) },
-        });
+        errors.push(`Linha ${item.lineNumber}: ticker "${item.ticker}" não está cadastrado nos ativos aceitos pelo portal`);
+        continue;
       }
 
       await prisma.transaction.create({
@@ -219,6 +212,11 @@ export async function importTransactionsCsv(req: AuthRequest, res: Response): Pr
         },
       });
       created++;
+    }
+
+    if (created === 0) {
+      res.status(400).json({ error: 'Nenhuma movimentação foi importada', details: errors });
+      return;
     }
 
     res.status(201).json({

@@ -125,20 +125,17 @@
 - Compra aumenta quantidade e custo investido; venda reduz posição proporcionalmente (modelo de custo médio).
 - Apenas posições com quantidade > 0 entram no resumo do dashboard.
 
-### Categorização automática de ativos
-- Ao criar um stock, o sistema detecta a categoria automaticamente:
-  - Termina em `34`, `35` ou `39` → **BDR**
-  - 5+ chars terminando em `11` e presente em lista de ETFs conhecidos → **ETF**
-  - 5+ chars terminando em `11` (demais) → **FII**
-  - Restante → **ACAO**
-- A lista de ETFs BR conhecidos está em `server/src/utils/stockCategory.ts`.
-- No startup, `syncStockCategories()` recategoriza stocks existentes automaticamente.
+### Tickers aceitos e categorização de ativos
+- O cadastro dos ativos aceitos pelo portal é gerenciado exclusivamente por administradores na tela `/admin/tickers` (`Stock`).
+- Campos obrigatórios: **Ticker** e **Tipo** (`ACAO`, `FII`, `ETF`, `BDR`, `REIT`, `CRIPTO`, `OUTRO`).
+- Campos opcionais: **Setor**, **Segmento**, **Nome** (padrão = ticker) e **Mercado** (`BR` ou `US`).
+- Movimentações, importações CSV e dividendos rejeitam tickers que não estejam previamente cadastrados na lista de ativos aceitos.
+- Ao remover um ticker que possua usuários com cotas ou movimentações vinculadas, o backend exige confirmação explícita (`confirm=true`).
 
 ### Mercado do ativo
-- Detecção simplificada:
+- Quando não informado no cadastro do ativo, o mercado é inferido automaticamente:
   - termina com número e até 6 caracteres → **BR**
   - caso contrário → **US**
-- Ativo inexistente é criado automaticamente ao registrar movimentação/dividendo.
 
 ### Dividendos
 - **Central**: valor por cota + ex/com/payment date; vale para todos os usuários.

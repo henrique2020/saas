@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, Home, Archive, TrendingUp, Settings, DollarSign, FileText, RefreshCw, ArrowLeftRight, Landmark, Percent, BarChart3, Wallet } from 'lucide-react';
+import { Menu, X, Home, Archive, TrendingUp, Settings, DollarSign, FileText, RefreshCw, ArrowLeftRight, Landmark, Percent, BarChart3, Wallet, Tags } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import api from '../services/api';
@@ -22,6 +22,7 @@ const navItems = [
 ];
 
 const adminLinkItems = [
+  { to: '/admin/tickers', icon: Tags, label: 'Tickers Aceitos' },
   { to: '/admin/dividendos-automaticos', icon: DollarSign, label: 'Dividendos' },
   { to: '/admin/taxas', icon: Percent, label: 'Taxas (Selic/IPCA)' },
   { to: '/audit-logs', icon: FileText, label: 'Logs de Auditoria' },

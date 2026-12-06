@@ -162,10 +162,15 @@ Busca de tickers, cotações em tempo real e utilitários administrativos.
 | Método | Endpoint | Middlewares | Controller / Handler | Descrição |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/stocks` | `routeLogger`, `apiLimiter`, `authMiddleware` | `stockController.listUserStocks` | Lista os ativos que o usuário possui ou já possuiu em carteira. |
+| `GET` | `/api/stocks/accepted` | `routeLogger`, `apiLimiter`, `authMiddleware` | `stockController.listAcceptedStocks` | Lista todos os tickers aceitos pelo portal para autocompletar e validação. |
 | `GET` | `/api/stocks/search` | `routeLogger`, `apiLimiter`, `authMiddleware` | `stockController.searchStocks` | Realiza busca por símbolo/ticker ou nome de ação. |
 | `GET` | `/api/stocks/:ticker/quote` | `routeLogger`, `apiLimiter`, `authMiddleware` | `stockController.getStockQuote` | Retorna a cotação atual do ticker informado. |
 | `GET` | `/api/stocks/:ticker/dividends-external` | `routeLogger`, `apiLimiter`, `authMiddleware` | `stockController.getExternalDividends` | Consulta histórico de dividendos em APIs de mercado externas. |
 | `GET` | `/api/stocks/:ticker/history` | `routeLogger`, `apiLimiter`, `authMiddleware` | `stockController.getStockHistory` | Retorna a série histórica diária de preços do ticker. |
+| `GET` | `/api/stocks/admin/tickers` | `routeLogger`, `apiLimiter`, `authMiddleware` (Admin) | `stockController.listAdminStocks` | Lista todos os tickers aceitos com contagem de detentores de cotas e movimentações (restrito a `ADMIN`). |
+| `POST` | `/api/stocks/admin/tickers` | `routeLogger`, `apiLimiter`, `authMiddleware` (Admin) | `stockController.createAdminStock` | Cadastra um novo ticker aceito (`ticker` e `category` obrigatórios; `sector`, `segment`, `name`, `market` opcionais) (restrito a `ADMIN`). |
+| `PUT` | `/api/stocks/admin/tickers/:id` | `routeLogger`, `apiLimiter`, `authMiddleware` (Admin) | `stockController.updateAdminStock` | Atualiza os dados de um ticker aceito existente (restrito a `ADMIN`). |
+| `DELETE` | `/api/stocks/admin/tickers/:id` | `routeLogger`, `apiLimiter`, `authMiddleware` (Admin) | `stockController.deleteAdminStock` | Remove um ticker aceito; retorna HTTP `409` (`requiresConfirmation: true`) caso existam usuários com cotas ou movimentações se `confirm=true` não for enviado (restrito a `ADMIN`). |
 | `GET` | `/api/stocks/admin/api-usage` | `routeLogger`, `apiLimiter`, `authMiddleware` (Admin) | `stockController.getApiUsageStats` | Exibe estatísticas de consumo das APIs Alpha Vantage e Yahoo Finance (restrito a `ADMIN`). |
 | `POST` | `/api/stocks/admin/sync-month` | `routeLogger`, `apiLimiter`, `authMiddleware` (Admin) | `stockController.syncMonthPrices` | Força a sincronização manual de cotações mensais para todos os ativos em carteira (restrito a `ADMIN`). |
 

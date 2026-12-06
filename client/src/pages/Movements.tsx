@@ -37,6 +37,7 @@ const categoryStyle: Record<string, string> = {
 export default function Movements() {
   const [movements, setMovements] = useState<Movement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [acceptedTickers, setAcceptedTickers] = useState<string[]>([]);
 
   // Filter states
   const [filter, setFilter] = useState('');
@@ -114,6 +115,13 @@ export default function Movements() {
           setLoading(false);
         }
       });
+    api.get('/stocks/accepted')
+      .then((res) => {
+        if (isMounted) {
+          setAcceptedTickers((res.data || []).map((s: { ticker: string }) => s.ticker));
+        }
+      })
+      .catch(() => {});
     return () => { isMounted = false; };
   }, []);
 
@@ -438,7 +446,20 @@ export default function Movements() {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Ticker</label>
-                <input type="text" value={cTicker} onChange={(e) => setCTicker(e.target.value.toUpperCase())} required className="w-full px-3 py-2 border border-border rounded-lg text-sm" />
+                <input
+                  type="text"
+                  list="movements-ticker-list"
+                  value={cTicker}
+                  onChange={(e) => setCTicker(e.target.value.toUpperCase())}
+                  required
+                  placeholder="Ex: PETR4, AAPL"
+                  className="w-full px-3 py-2 border border-border rounded-lg text-sm"
+                />
+                <datalist id="movements-ticker-list">
+                  {acceptedTickers.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
               </div>
 
               {createKind !== 'DIVIDEND' ? (

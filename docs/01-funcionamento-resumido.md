@@ -35,14 +35,14 @@
 - **Área de configurações do usuário**: alteração de nome, e-mail (com validação de unicidade) e senha (requer senha atual).
 - **Dark mode** completo com persistência (toggle no header, respeita preferência do sistema, overrides CSS globais para alertas, badges e inputs).
 - **Interface responsiva (mobile-first)**: header compacto com ações em ícones, menu lateral em overlay com trava de rolagem do corpo, cards que reorganizam de 1–2 colunas no celular até 4 no desktop, tabelas com rolagem horizontal própria, modais em formato *bottom sheet* no celular e gráficos com altura adaptativa. Validado sem estouro horizontal em 320px, 360px e 768px.
-- **Sidebar expansível**: menu lateral com navegação entre Home, **Renda Variável**, **Renda Fixa**, Posições Fechadas, Lucro/Perda, Gerenciar Renda Fixa, Configurações + seção Admin (Dividendos Automáticos, Taxas, Logs de Auditoria) visível apenas para ADMIN. Os itens de RF e RV levam diretamente ao bloco correspondente da Home via âncora.
+- **Sidebar expansível**: menu lateral com navegação entre Home, **Renda Variável**, **Renda Fixa**, Posições Fechadas, Lucro/Perda, Gerenciar Renda Fixa, Configurações + seção Admin (Tickers Aceitos, Dividendos Automáticos, Taxas, Logs de Auditoria) visível apenas para ADMIN. Os itens de RF e RV levam diretamente ao bloco correspondente da Home via âncora.
 - Dashboard geral com patrimônio, L/P, dividendos e posições, dividido em blocos **expansíveis** de Renda Variável (`#renda-variavel`) e Renda Fixa (`#renda-fixa`), abertos por padrão e com a preferência de recolhimento salva no navegador.
 - **Três gráficos de distribuição na Home**: renda variável por tipo (ACAO/FII/ETF/BDR), renda fixa por tipo (CDB/LCI/LCA/Tesouro/...) e total consolidado RF × RV.
 - **Renda fixa completa**: investimentos com múltiplos aportes, indexadores (prefixado, % do CDI, Selic+, IPCA+), IR pela tabela regressiva por aporte, valor atual **líquido**, encerramento com conferência do valor recebido vs. estimado, e cadastro por formulário ou CSV.
 - **Cadastro de taxas de referência** (admin) por formulário ou CSV: Selic em **% ao ano** e IPCA como **variação mensal** (aceita deflação), com CDI sempre derivado de `Selic - 0,10 p.p.`.
 - Gráfico de dividendos com agrupamento por **dia** (mês atual, com "a receber" em azul claro), **mês** (ano atual) ou **ano** (todos).
 - Ordenação de posições por ticker, PT e L/P.
-- **Categorização automática de ativos**: ACAO, FII, ETF, BDR (detecção por padrão do ticker com badges visuais).
+- **Cadastro e validação de tickers aceitos (admin)**: página `/admin/tickers` (visível apenas para `ADMIN`) com CRUD de ativos aceitos pelo portal (`ticker` e `category`/tipo obrigatórios — `ACAO`, `FII`, `ETF`, `BDR`, `REIT`, `CRIPTO`, `OUTRO` — e `sector`, `segment`, `name`, `market` opcionais). Ao remover um ticker que possua usuários com cotas ou movimentações vinculadas, exige confirmação explícita (`confirm=true`). Lançamentos de compras, vendas e dividendos só aceitam tickers cadastrados nesta lista.
 - **Página de posições fechadas**: exibe ativos onde a posição foi zerada com P/L realizado, dividendos recebidos e período.
 - **Página de Lucro/Perda**: visão geral e por ação com P/L não-realizado (valorização), P/L realizado (vendas) e dividendos recebidos.
 - Tela de detalhe por ação com:
